@@ -8,6 +8,7 @@ import {
   appendSessionEvent,
   getClientContext,
   readSessionStats,
+  recordAgentToolCall,
 } from '../utils/tracking';
 
 const containerVariants = {
@@ -40,8 +41,10 @@ export const Contact = () => {
   
 
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runSubmission = async (agentInvoked: boolean) => {
+    const source = agentInvoked ? ('webmcp' as const) : ('human' as const);
+    const toolName = 'contact_archit';
+
     setStatus('loading');
     const startTimestamp = Date.now();
     appendSessionEvent(
@@ -50,6 +53,8 @@ export const Contact = () => {
         event: 'start',
         timestampMs: startTimestamp,
         form: 'contact',
+        source,
+        toolName: agentInvoked ? toolName : undefined,
         submitPoint,
       },
       50
@@ -59,8 +64,8 @@ export const Contact = () => {
     if (executeRecaptcha) {
       try {
         captchaToken = await executeRecaptcha('contact_form');
-      } catch (e) {
-        console.error('Captcha generation failed', e);
+      } catch (captchaError) {
+        console.error('Captcha generation failed', captchaError);
         appendSessionErrorCode('CAPTCHA_TOKEN_GENERATION_FAILED', 'contact_form');
       }
     }
@@ -71,16 +76,18 @@ export const Contact = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-           ...formData,
-           captchaToken,
-           requestTimestampMs: Date.now(),
-           submitPoint,
-           clientContext: getClientContext(),
-           sessionStats: {
-               ...stats,
-               totalTime: Date.now() - formData.startTime
-           }
-        })
+          ...formData,
+          captchaToken,
+          requestTimestampMs: Date.now(),
+          submitPoint,
+          clientContext: getClientContext(),
+          sessionStats: {
+            ...stats,
+            totalTime: Date.now() - formData.startTime,
+          },
+          submissionSource: source,
+          webmcpToolName: agentInvoked ? toolName : undefined,
+        }),
       });
 
       if (!response.ok) {
@@ -91,6 +98,7 @@ export const Contact = () => {
             event: 'error',
             timestampMs: Date.now(),
             form: 'contact',
+            source,
             status: response.status,
           },
           50
@@ -104,25 +112,74 @@ export const Contact = () => {
           event: 'complete',
           timestampMs: Date.now(),
           form: 'contact',
+          source,
           durationMs: Date.now() - startTimestamp,
         },
         50
       );
 
+      if (agentInvoked) {
+        recordAgentToolCall(
+          toolName,
+          {
+            form: 'contact',
+            source: 'declarative-webmcp',
+            fields: {
+              name: formData.name.trim() ? 'provided' : 'missing',
+              email: formData.email.trim() ? 'provided' : 'missing',
+              telegram: formData.telegram.trim() ? 'provided' : 'omitted',
+              messageLength: formData.message.length,
+            },
+          },
+          'success',
+          Date.now() - startTimestamp
+        );
+      }
+
       setStatus('success');
-      setFormData({ 
-        name: '', 
-        email: '', 
-        telegram: '', 
-        message: '', 
+      setFormData({
+        name: '',
+        email: '',
+        telegram: '',
+        message: '',
         company_not_required: '',
-        startTime: Date.now() 
+        startTime: Date.now(),
       });
       setTimeout(() => setStatus('idle'), 3000);
-    } catch {
+
+      return { success: true as const, source };
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : 'CONTACT_SUBMIT_FAILED';
+
       appendSessionErrorCode('CONTACT_SUBMIT_FAILED', 'contact_submit');
+
+      if (agentInvoked) {
+        recordAgentToolCall(
+          toolName,
+          { form: 'contact', source: 'declarative-webmcp' },
+          'error',
+          Date.now() - startTimestamp,
+          errorMessage
+        );
+      }
+
       setStatus('error');
       setTimeout(() => setStatus('idle'), 3000);
+
+      return { success: false as const, source, error: errorMessage };
+    }
+  };
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const nativeEvent = event.nativeEvent as SubmitEvent;
+    const agentInvoked = nativeEvent.agentInvoked === true;
+    const submission = runSubmission(agentInvoked);
+
+    if (agentInvoked && typeof nativeEvent.respondWith === 'function') {
+      nativeEvent.respondWith(submission);
     }
   };
 
@@ -188,15 +245,21 @@ export const Contact = () => {
           </motion.div>
 
           <motion.div variants={itemVariants} className="p-8 md:p-12 bg-[#112240]/80 backdrop-blur-xl rounded-2xl border border-[#233554]/50 shadow-2xl">
-            <form onSubmit={handleSubmit} className="space-y-5">
-              <input 
-                type="text" 
-                name="company_not_required" 
+            <form
+              onSubmit={handleSubmit}
+              className="space-y-5"
+              toolname="contact_archit"
+              tooldescription="Send a contact message to Archit Jain / 0xArchit. Requires name, email, and message; Telegram handle is optional."
+              toolautosubmit=""
+            >
+              <input
+                type="text"
                 value={formData.company_not_required}
                 onChange={(e) => setFormData(prev => ({ ...prev, company_not_required: e.target.value }))}
-                tabIndex={-1} 
+                tabIndex={-1}
                 autoComplete="off"
-                className="hidden" 
+                aria-hidden="true"
+                className="hidden"
               />
               
               <div>
@@ -204,7 +267,10 @@ export const Contact = () => {
                 <input
                   type="text"
                   id="name"
+                  name="name"
                   required
+                  autoComplete="name"
+                  toolparamdescription="Sender's full name. Required."
                   value={formData.name}
                   onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
                   className="w-full px-4 py-3 rounded-lg bg-[#0a192f]/50 border border-[#233554] focus:border-[#64FFDA] focus:ring-1 focus:ring-[#64FFDA] outline-none transition-all text-[#CCD6F6] placeholder-[#8892B0]/30"
@@ -217,7 +283,10 @@ export const Contact = () => {
                 <input
                   type="email"
                   id="email"
+                  name="email"
                   required
+                  autoComplete="email"
+                  toolparamdescription="Sender's email address for a reply. Required."
                   value={formData.email}
                   onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
                   className="w-full px-4 py-3 rounded-lg bg-[#0a192f]/50 border border-[#233554] focus:border-[#64FFDA] focus:ring-1 focus:ring-[#64FFDA] outline-none transition-all text-[#CCD6F6] placeholder-[#8892B0]/30"
@@ -232,6 +301,9 @@ export const Contact = () => {
                 <input
                   type="text"
                   id="telegram"
+                  name="telegram"
+                  autoComplete="username"
+                  toolparamdescription="Optional Telegram @username or handle for follow-up."
                   value={formData.telegram}
                   onChange={(e) => setFormData(prev => ({ ...prev, telegram: e.target.value }))}
                   className="w-full px-4 py-3 rounded-lg bg-[#0a192f]/50 border border-[#233554] focus:border-[#64FFDA] focus:ring-1 focus:ring-[#64FFDA] outline-none transition-all text-[#CCD6F6] placeholder-[#8892B0]/30"
@@ -246,9 +318,11 @@ export const Contact = () => {
                 </label>
                   <textarea
                     id="message"
+                    name="message"
                     required
                     rows={4}
                     maxLength={1000}
+                    toolparamdescription="Message body for Archit, up to 1000 characters. Required."
                     value={formData.message}
                     onChange={(e) => setFormData(prev => ({ ...prev, message: e.target.value }))}
                     className="w-full px-4 py-3 rounded-lg bg-[#0a192f]/50 border border-[#233554] focus:border-[#64FFDA] focus:ring-1 focus:ring-[#64FFDA] outline-none transition-all text-[#CCD6F6] placeholder-[#8892B0]/30 resize-none"

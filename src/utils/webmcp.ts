@@ -232,7 +232,7 @@ export function createWebMcpTools(context: WebMcpContextData): ModelContextTool[
           description: 'Optional tag to filter posts (e.g. "nextjs", "web", "security")',
         },
         limit: {
-          type: 'string',
+          type: 'integer',
           description: 'Maximum number of posts to return (default 10)',
         },
       },

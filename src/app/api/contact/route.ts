@@ -41,13 +41,14 @@ export async function POST(req: NextRequest) {
     rateLimit.set(ip, userLimit);
 
     const data = await req.json();
-    const { name, email, telegram, message, company_not_required, startTime, captchaToken, sessionStats, requestTimestampMs, submitPoint, clientContext } = data;
+    const { name, email, telegram, message, company_not_required, startTime, captchaToken, sessionStats, requestTimestampMs, submitPoint, clientContext, submissionSource, webmcpToolName } = data;
+    const isAgentSubmission = submissionSource === 'webmcp';
 
     if (company_not_required) return NextResponse.json({ success: true });
 
     const submissionTime = Date.now();
     const timeToSubmit = submissionTime - (startTime || submissionTime);
-    if (timeToSubmit < 2000) {
+    if (!isAgentSubmission && timeToSubmit < 2000) {
       console.warn(`Spam detected: Submission too fast (${timeToSubmit}ms)`);
       return NextResponse.json({ success: true });
     }
@@ -112,6 +113,7 @@ export async function POST(req: NextRequest) {
     const formattedMessage = `
 📩 *New Contact Form Submission*
 
+${isAgentSubmission ? `🤖 *Submission Source:* WebMCP agent (${webmcpToolName || 'contact_archit'})` : '👤 *Submission Source:* Human form'}
 👤 *Name:* ${name}
 📧 *Email:* ${email}
 📱 *Telegram:* ${telegram || 'Not provided'}

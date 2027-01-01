@@ -40,6 +40,9 @@ export default function RootLayout({
         <link rel="icon" type="image/png" href="/0xarchit.png" />
         <link rel="preload" href="/custom_cur.webp" as="image" type="image/webp" />
         <link rel="preconnect" href="https://files.0xarchit.is-a.dev" />
+        <link rel="llms-txt" href="/llms.txt" type="text/markdown" />
+        <link rel="ai-catalog" href="/.well-known/ai-catalog.json" type="application/ai-catalog+json" />
+        <link rel="ard" href="/.well-known/ard.json" type="application/ai-catalog+json" />
         <title>0xArchit | Archit Jain | The Developer</title>
       </head>
       <body className="bg-gradient-to-br from-[#0A192F] via-[#112240] to-[#0A192F] text-[#E6F1FF] overflow-x-hidden min-h-screen min-w-full">

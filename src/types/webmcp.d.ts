@@ -57,4 +57,18 @@ declare global {
     modelContext?: ModelContextInterface;
     __webmcp?: WebMcpBridge;
   }
+
+  interface SubmitEvent {
+    agentInvoked?: boolean;
+    respondWith?: (result?: Promise<unknown> | unknown) => void;
+  }
+}
+
+declare module 'react' {
+  interface HTMLAttributes<T> {
+    toolname?: string;
+    tooldescription?: string;
+    toolautosubmit?: '' | boolean;
+    toolparamdescription?: string;
+  }
 }

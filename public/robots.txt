@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 Sitemap: https://0xarchit.is-a.dev/sitemap.xml
 Sitemap: https://0xarchit.is-a.dev/tld.xml
+Agentmap: https://0xarchit.is-a.dev/.well-known/ai-catalog.json
